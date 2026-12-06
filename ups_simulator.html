@@ -1,0 +1,594 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>UPS Internal Simulator</title>
+
+<style>
+* { box-sizing: border-box; }
+
+body {
+    background: #080f1c;
+    color: #e2e8f0;
+    font-family: Arial, sans-serif;
+    margin: 0;
+    padding: 20px;
+}
+
+h2 { color: #22d3ee; margin-bottom: 5px; }
+.subtitle { color: #94a3b8; font-size: 13px; }
+
+.controls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 20px 0;
+}
+
+button {
+    background: #142238;
+    color: white;
+    border: 1px solid #334155;
+    border-radius: 6px;
+    padding: 11px 15px;
+    cursor: pointer;
+}
+
+button:hover { background: #164e63; }
+.fault { border-color: #ef4444; }
+.reset { border-color: #22c55e; }
+
+.metrics {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(125px, 1fr));
+    gap: 10px;
+}
+
+.metric {
+    background: #142238;
+    border-radius: 8px;
+    padding: 15px;
+}
+
+.metric span {
+    display: block;
+    font-size: 13px;
+    color: #94a3b8;
+}
+
+.metric strong {
+    display: block;
+    color: #22d3ee;
+    font-size: 25px;
+    margin-top: 8px;
+}
+
+svg { width: 100%; max-height: 460px; }
+
+.component {
+    fill: #142238;
+    stroke: #475569;
+    stroke-width: 2;
+}
+
+.label {
+    fill: #e2e8f0;
+    font-size: 14px;
+    text-anchor: middle;
+}
+
+.status {
+    font-size: 11px;
+    text-anchor: middle;
+    fill: #22c55e;
+}
+
+.wire {
+    fill: none;
+    stroke: #334155;
+    stroke-width: 5;
+    stroke-linejoin: round;
+}
+
+.active {
+    stroke: #22c55e;
+    stroke-dasharray: 12 8;
+    animation: flow 0.7s linear infinite;
+}
+
+.battery-flow {
+    stroke: #f59e0b;
+    stroke-dasharray: 12 8;
+    animation: flow 0.7s linear infinite;
+}
+
+@keyframes flow {
+    to { stroke-dashoffset: -40; }
+}
+
+@keyframes rotate {
+    to { transform: rotate(360deg); }
+}
+
+.spinning {
+    transform-origin: 690px 315px;
+    animation: rotate 0.8s linear infinite;
+}
+
+#eventLog {
+    background: #0f172a;
+    border: 1px solid #334155;
+    padding: 12px;
+    height: 150px;
+    overflow-y: auto;
+    font-family: monospace;
+    font-size: 12px;
+    line-height: 1.8;
+}
+
+#mode {
+    color: #22c55e;
+    background: #142238;
+    padding: 15px;
+    border-radius: 8px;
+    text-align: center;
+    font-weight: bold;
+}
+</style>
+</head>
+
+<body>
+
+<h2>⚡ UPS Internal Simulator</h2>
+<div class="subtitle">
+    ONLINE DOUBLE CONVERSION UPS — VIRTUAL ENGINEERING LAB
+</div>
+
+<div class="controls">
+    <button onclick="running=true">▶ Start</button>
+    <button onclick="running=false">Ⅱ Pause</button>
+    <button class="reset" onclick="reset()">↻ Reset</button>
+
+    <button class="fault" onclick="toggle('utility')">
+        AC Input Failure
+    </button>
+
+    <button class="fault" onclick="toggle('rectifier')">
+        Rectifier Failure
+    </button>
+
+    <button class="fault" onclick="toggle('inverter')">
+        Inverter Failure
+    </button>
+
+    <button class="fault" onclick="toggle('fan')">
+        Fan Failure
+    </button>
+
+    <button class="fault" onclick="toggle('overload')">
+        Overload
+    </button>
+
+    <button class="fault" onclick="toggle('bypass')">
+        Bypass Failure
+    </button>
+</div>
+
+<div class="metrics">
+    <div class="metric">
+        <span>AC Input</span>
+        <strong id="input">400 V</strong>
+    </div>
+
+    <div class="metric">
+        <span>DC Bus</span>
+        <strong id="dc">540 V</strong>
+    </div>
+
+    <div class="metric">
+        <span>AC Output</span>
+        <strong id="output">400 V</strong>
+    </div>
+
+    <div class="metric">
+        <span>Battery SOC</span>
+        <strong id="soc">100%</strong>
+    </div>
+
+    <div class="metric">
+        <span>UPS Temperature</span>
+        <strong id="temp">30 °C</strong>
+    </div>
+
+    <div class="metric">
+        <span>IT Load</span>
+        <strong id="load">65 kW</strong>
+    </div>
+
+    <div class="metric">
+        <span>Output Current</span>
+        <strong id="current">94 A</strong>
+    </div>
+</div>
+
+<svg viewBox="0 0 1000 440">
+
+    <!-- Energy paths -->
+
+    <path id="w1" class="wire" d="M140 200 H230"/>
+    <path id="w2" class="wire" d="M370 200 H470"/>
+    <path id="w3" class="wire" d="M470 200 H560"/>
+    <path id="w4" class="wire" d="M700 200 H850"/>
+
+    <path id="wb" class="wire"
+          d="M185 200 V65 H780 V200"/>
+
+    <path id="wbat" class="wire"
+          d="M470 200 V290"/>
+
+    <!-- AC Input -->
+
+    <rect id="inputBox" class="component"
+          x="20" y="160" width="120" height="80" rx="8"/>
+
+    <text class="label" x="80" y="185">AC INPUT</text>
+
+    <path d="M40 207 Q50 185 60 207 T80 207 T100 207 T120 207"
+          fill="none" stroke="#22d3ee" stroke-width="2"/>
+
+    <text id="inputStatus" class="status"
+          x="80" y="230">AVAILABLE</text>
+
+    <!-- Rectifier -->
+
+    <rect id="rectBox" class="component"
+          x="230" y="150" width="140" height="100" rx="8"/>
+
+    <text class="label" x="300" y="175">RECTIFIER</text>
+
+    <text class="label" x="300" y="200">AC → DC</text>
+
+    <path d="M260 215 H340 M260 223 H340"
+          stroke="#22d3ee" stroke-width="2"/>
+
+    <text id="rectStatus" class="status"
+          x="300" y="240">RUNNING</text>
+
+    <!-- DC Bus -->
+
+    <circle cx="470" cy="200" r="8" fill="#22d3ee"/>
+
+    <text class="label" x="470" y="175">DC BUS</text>
+
+    <!-- Inverter -->
+
+    <rect id="invBox" class="component"
+          x="560" y="150" width="140" height="100" rx="8"/>
+
+    <text class="label" x="630" y="175">INVERTER</text>
+    <text class="label" x="630" y="200">DC → AC</text>
+
+    <path d="M590 218 Q600 195 610 218 T630 218 T650 218 T670 218"
+          stroke="#22d3ee" stroke-width="2" fill="none"/>
+
+    <text id="invStatus" class="status"
+          x="630" y="240">RUNNING</text>
+
+    <!-- Static Bypass -->
+
+    <rect id="bypassBox" class="component"
+          x="405" y="30" width="150" height="70" rx="8"/>
+
+    <text class="label" x="480" y="55">STATIC BYPASS</text>
+
+    <text id="bypassStatus" class="status"
+          x="480" y="80">STANDBY</text>
+
+    <!-- IT Load -->
+
+    <rect id="outputBox" class="component"
+          x="850" y="145" width="120" height="110" rx="8"/>
+
+    <text class="label" x="910" y="165">IT LOAD</text>
+
+    <g fill="#334155">
+        <rect x="865" y="177" width="90" height="15" rx="3"/>
+        <rect x="865" y="197" width="90" height="15" rx="3"/>
+        <rect x="865" y="217" width="90" height="15" rx="3"/>
+    </g>
+
+    <g id="serverLights" fill="#22c55e">
+        <circle cx="875" cy="184" r="3"/>
+        <circle cx="875" cy="204" r="3"/>
+        <circle cx="875" cy="224" r="3"/>
+    </g>
+
+    <text id="outputStatus" class="status"
+          x="910" y="246">ONLINE</text>
+
+    <!-- Battery Bank -->
+
+    <rect class="component"
+          x="350" y="290" width="240" height="110" rx="8"/>
+
+    <text class="label" x="470" y="310">
+        BATTERY / CHARGER
+    </text>
+
+    <rect x="385" y="325" width="170" height="38"
+          rx="4" fill="#080f1c" stroke="#64748b"/>
+
+    <rect id="batteryLevel"
+          x="390" y="330" width="160" height="28"
+          rx="3" fill="#22c55e"/>
+
+    <text id="batteryStatus" class="status"
+          x="470" y="385">CHARGED</text>
+
+    <!-- Cooling Fan -->
+
+    <circle cx="690" cy="315" r="38"
+            fill="#142238" stroke="#475569"/>
+
+    <g id="fan" fill="#22d3ee" class="spinning">
+        <ellipse cx="690" cy="296" rx="8" ry="17"/>
+        <ellipse cx="690" cy="334" rx="8" ry="17"/>
+        <ellipse cx="671" cy="315" rx="17" ry="8"/>
+        <ellipse cx="709" cy="315" rx="17" ry="8"/>
+    </g>
+
+    <circle cx="690" cy="315" r="7" fill="#64748b"/>
+
+    <text class="label" x="690" y="375">COOLING FAN</text>
+
+    <text id="fanStatus" class="status"
+          x="690" y="395">RUNNING</text>
+
+</svg>
+
+<div id="mode">NORMAL — DOUBLE CONVERSION</div>
+
+<h3>Event Log</h3>
+<div id="eventLog"></div>
+
+<script>
+
+const $ = id => document.getElementById(id);
+
+let running = false;
+let time = 0;
+let soc = 100;
+let temperature = 30;
+let lastMode = "";
+
+let faults = {
+    utility: false,
+    rectifier: false,
+    inverter: false,
+    fan: false,
+    overload: false,
+    bypass: false
+};
+
+function log(message) {
+    const line = document.createElement("div");
+    line.textContent = `[${time}s] ${message}`;
+    $("eventLog").prepend(line);
+}
+
+function toggle(name) {
+    faults[name] = !faults[name];
+
+    log(
+        name.toUpperCase() +
+        (faults[name] ? " — FAULT INJECTED" : " — RESTORED")
+    );
+
+    update(false);
+}
+
+function wire(id, state) {
+    $(id).setAttribute(
+        "class",
+        "wire" + (state ? " " + state : "")
+    );
+}
+
+function status(id, text, color) {
+    $(id).textContent = text;
+    $(id).style.fill = color;
+}
+
+function update(tick) {
+
+    const green = "#22c55e";
+    const red = "#ef4444";
+    const amber = "#f59e0b";
+    const gray = "#64748b";
+
+    const ac = !faults.utility;
+    const rectifier = ac && !faults.rectifier;
+
+    const demand = faults.overload ? 120 : 65;
+
+    if (tick) {
+        time++;
+
+        if (faults.fan && temperature < 100) {
+            temperature += 0.6;
+        } else if (!faults.fan) {
+            temperature = Math.max(30, temperature - 0.4);
+        }
+    }
+
+    const thermalTrip = temperature >= 75;
+
+    let inverter =
+        !faults.inverter &&
+        !thermalTrip &&
+        !faults.overload;
+
+    let batteryMode =
+        !rectifier && soc > 0 && inverter;
+
+    if (tick) {
+        if (batteryMode) {
+            soc = Math.max(0, soc - 0.8);
+        } else if (rectifier) {
+            soc = Math.min(100, soc + 0.2);
+        }
+    }
+
+    batteryMode = !rectifier && soc > 0 && inverter;
+
+    const dcAvailable = rectifier || soc > 0;
+
+    const inverterOutput = inverter && dcAvailable;
+
+    const bypass =
+        !inverterOutput &&
+        ac &&
+        !faults.bypass &&
+        demand <= 125;
+
+    const online = inverterOutput || bypass;
+
+    let mode;
+
+    if (bypass) {
+        mode = "STATIC BYPASS — LOAD NOT UPS PROTECTED";
+    } else if (batteryMode) {
+        mode = "BATTERY MODE";
+    } else if (inverterOutput) {
+        mode = "NORMAL — DOUBLE CONVERSION";
+    } else {
+        mode = "CRITICAL — OUTPUT LOST";
+    }
+
+    if (mode !== lastMode) {
+        log(mode);
+        lastMode = mode;
+    }
+
+    $("input").textContent = ac ? "400 V" : "0 V";
+    $("dc").textContent = dcAvailable ? "540 V" : "0 V";
+    $("output").textContent = online ? "400 V" : "0 V";
+
+    $("soc").textContent = soc.toFixed(1) + "%";
+    $("temp").textContent = temperature.toFixed(1) + " °C";
+    $("load").textContent = (online ? demand : 0) + " kW";
+
+    const current = online
+        ? demand * 1000 / (Math.sqrt(3) * 400)
+        : 0;
+
+    $("current").textContent = current.toFixed(1) + " A";
+
+    $("mode").textContent = mode;
+    $("mode").style.color =
+        !online ? red : bypass || batteryMode ? amber : green;
+
+    wire("w1", rectifier ? "active" : "");
+    wire("w2", rectifier ? "active" : "");
+
+    wire("w3", inverterOutput
+        ? batteryMode ? "battery-flow" : "active"
+        : "");
+
+    wire("w4", inverterOutput
+        ? batteryMode ? "battery-flow" : "active"
+        : "");
+
+    wire("wb", bypass ? "battery-flow" : "");
+
+    wire("wbat", batteryMode
+        ? "battery-flow"
+        : rectifier && soc < 100 ? "active" : "");
+
+    status("inputStatus",
+        ac ? "AVAILABLE" : "FAILED",
+        ac ? green : red);
+
+    status("rectStatus",
+        faults.rectifier ? "FAULT" : rectifier ? "RUNNING" : "OFF",
+        faults.rectifier ? red : rectifier ? green : gray);
+
+    status("invStatus",
+        inverterOutput ? "RUNNING" : "OFF / TRIP",
+        inverterOutput ? green : red);
+
+    status("bypassStatus",
+        faults.bypass ? "FAULT" : bypass ? "ACTIVE" : "STANDBY",
+        faults.bypass ? red : bypass ? amber : gray);
+
+    status("batteryStatus",
+        batteryMode ? "DISCHARGING" :
+        soc <= 0 ? "EMPTY" :
+        soc < 100 && rectifier ? "CHARGING" : "STANDBY",
+        batteryMode ? amber : soc <= 0 ? red : green);
+
+    status("outputStatus",
+        online ? "ONLINE" : "OFFLINE",
+        online ? green : red);
+
+    status("fanStatus",
+        faults.fan ? "FAILED" : "RUNNING",
+        faults.fan ? red : green);
+
+    $("fan").setAttribute(
+        "class",
+        faults.fan ? "" : "spinning"
+    );
+
+    $("batteryLevel").setAttribute("width", soc * 1.6);
+
+    $("batteryLevel").setAttribute(
+        "fill",
+        soc < 20 ? red : soc < 50 ? amber : green
+    );
+
+    $("serverLights").setAttribute("fill", online ? green : red);
+
+    $("rectBox").style.stroke =
+        faults.rectifier ? red : rectifier ? green : gray;
+
+    $("invBox").style.stroke =
+        inverterOutput ? green : red;
+
+    $("bypassBox").style.stroke =
+        faults.bypass ? red : bypass ? amber : gray;
+
+    $("inputBox").style.stroke = ac ? green : red;
+    $("outputBox").style.stroke = online ? green : red;
+
+    $("temp").style.color =
+        temperature >= 75 ? red :
+        temperature >= 50 ? amber : "#22d3ee";
+}
+
+function reset() {
+
+    running = false;
+    time = 0;
+    soc = 100;
+    temperature = 30;
+    lastMode = "";
+
+    Object.keys(faults).forEach(key => faults[key] = false);
+
+    $("eventLog").innerHTML = "";
+
+    update(false);
+}
+
+setInterval(() => {
+    if (running) update(true);
+}, 1000);
+
+reset();
+
+</script>
+
+</body>
+</html>

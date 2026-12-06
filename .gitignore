@@ -2,5 +2,12 @@
 __pycache__/
 *.pyc
 *.db
+*.db-*
 .env
+.env.*
 .DS_Store
+chroma_db/
+manuals/
+*_backup*
+touch *.html
+.streamlit/secrets.toml
